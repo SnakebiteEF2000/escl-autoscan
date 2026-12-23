@@ -131,7 +131,13 @@ func New(cfg Config, scanner Scanner, log *slog.Logger) (*Server, error) {
 
 	static, _ := fs.Sub(assets, "static")
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	files := http.StripPrefix("/static/", http.FileServerFS(static))
+	mux.Handle("GET /static/", files)
+	mux.HandleFunc("GET /static/app.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		// Go does not know the type, and the image has no mime.types.
+		w.Header().Set("Content-Type", "application/manifest+json")
+		files.ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("POST /scan", s.withPost(s.handleScan))
 	mux.HandleFunc("POST /pause", s.withPost(s.handlePause))
@@ -149,8 +155,9 @@ func New(cfg Config, scanner Scanner, log *slog.Logger) (*Server, error) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	// script-src and connect-src are for static/live.js, which fetches the
-	// page again to keep it current.
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	// page again to keep it current; manifest-src lets a phone install the
+	// page as an app.
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "same-origin")

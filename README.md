@@ -14,7 +14,8 @@ every two seconds. It has buttons to scan from the feeder or the flatbed, a
 gray/color choice, pause/resume, and a [double-sided](#double-sided-originals)
 mode: both sides of a stack from a feeder that scans one side only, or page
 after page from the flatbed, as one PDF. It is made for a phone held next to
-the scanner. Prometheus metrics are on a separate port.
+the scanner and can be [installed as an app](#installing-it-on-a-phone).
+Prometheus metrics are on a separate port.
 
 The first target device is the Epson WorkForce WF-2960 (eSCL 2.9). Any eSCL
 scanner that reports `AdfState` should work; see [Epson notes](#epson-notes)
@@ -441,6 +442,18 @@ ignores `fsGroup`, so make sure uid 65532 can write to `<consume>/scanner`.
 In the identity provider (Pocket ID, Keycloak, Authentik, ...), create a
 client with the redirect URL above and a `groups` claim in the ID token.
 
+## Installing it on a phone
+
+Open the page over HTTPS, then:
+
+- **Android (Chrome):** menu ⋮ → *Add to Home screen* → *Install*.
+- **iPhone (Safari):** Share → *Add to Home Screen*.
+
+It then has its own icon and opens without the browser's address bar. It is
+the same page, so it needs the same network and login; there is no offline
+mode. A proxy that asks for a login of its own must let `/static/` through:
+phones fetch the manifest without cookies.
+
 ## Paperless-ngx integration
 
 Point `OUTPUT_DIR` at a subfolder of the consume directory and let Paperless
@@ -491,7 +504,7 @@ PAPERLESS_CONSUMER_POLLING_INTERVAL=10    # inotify does not work on NFS; poll e
 - The container runs as uid 65532 on a read-only root filesystem with no
   capabilities.
 - **Content-Security-Policy.** The UI allows scripts, styles, images and
-  requests from its own origin only, and nothing inline. Its one script
+  requests from its own origin only (and its app manifest), and nothing inline. Its one script
   (`static/live.js`, about 110 lines, no library) fetches the page again every
   two seconds and replaces the parts that changed. Without JavaScript the
   page works the same and reloads itself instead.
@@ -503,6 +516,15 @@ go test -race ./...
 go vet ./...
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 docker build -t escl-autoscan .
+```
+
+The PNG icons in `internal/web/static` are rendered from two drawings:
+
+```sh
+cd internal/web
+for n in 192 512; do rsvg-convert -w $n -h $n static/icon.svg -o static/icon-$n.png; done
+rsvg-convert -w 512 -h 512 icon-maskable.svg -o static/icon-maskable-512.png
+rsvg-convert -w 180 -h 180 icon-maskable.svg -o static/apple-touch-icon.png
 ```
 
 The tests run against a fake eSCL server (`internal/escltest`) that mimics

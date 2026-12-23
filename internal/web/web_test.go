@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image/png"
 	"io"
 	"log/slog"
 	"math/big"
@@ -821,6 +824,68 @@ func TestLiveUpdates(t *testing.T) {
 		`value="feeder" disabled`, `value="start" aria-pressed="false" disabled>Double-sided`, `content="3; url=/"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("while scanning: %q missing", want)
+		}
+	}
+}
+
+// A phone installs the page as an app from the manifest and its icons. It
+// fetches them without cookies, so they must be served without a session.
+func TestInstallable(t *testing.T) {
+	u := newUI(t, withOIDC(newProvider(t)))
+	get := func(path, typ string) []byte {
+		t.Helper()
+		resp, err := http.Get(u.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != typ {
+			t.Fatalf("%s: %d %s, want 200 %s", path, resp.StatusCode, resp.Header.Get("Content-Type"), typ)
+		}
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "manifest-src 'self'") {
+			t.Errorf("CSP %q does not allow the manifest", csp)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	size := func(path string) string {
+		t.Helper()
+		img, err := png.DecodeConfig(bytes.NewReader(get(path, "image/png")))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		return fmt.Sprintf("%dx%d", img.Width, img.Height)
+	}
+
+	var m struct {
+		Icons []struct{ Src, Sizes string }
+	}
+	if err := json.Unmarshal(get("/static/app.webmanifest", "application/manifest+json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Icons) == 0 {
+		t.Error("manifest has no icons")
+	}
+	for _, icon := range m.Icons {
+		if got := size(icon.Src); got != icon.Sizes {
+			t.Errorf("%s is %s, the manifest says %s", icon.Src, got, icon.Sizes)
+		}
+	}
+	if got := size("/static/apple-touch-icon.png"); got != "180x180" {
+		t.Errorf("apple-touch-icon is %s", got)
+	}
+
+	noAuth := newUI(t, func(c *Config, _ string) { c.NoAuth = true })
+	_, page := noAuth.page()
+	for _, want := range []string{
+		`<link rel="manifest" href="/static/app.webmanifest">`,
+		`<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %s", want)
 		}
 	}
 }
